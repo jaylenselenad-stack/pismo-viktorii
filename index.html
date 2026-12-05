@@ -118,6 +118,8 @@ body{background:var(--sky);color:var(--snow);font:17px/1.55 "Cormorant Garamond"
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/><path class="x" d="M3 3l18 18"/></svg>
 </button>
 
+<audio id="bgm" src="music.wav" loop preload="auto"></audio>
+
 <main class="stage">
   <div class="intro" id="intro">
     <h1 data-k="introH">Виктория, тебе письмо</h1>
@@ -294,25 +296,35 @@ function schedLoop(){
   nextT=t0+Math.max(t-t0,BARS.length*3*BEAT);
   clearTimeout(loopTimer);loopTimer=setTimeout(schedLoop,Math.max(1000,(nextT-ac.currentTime-1.5)*1000));
 }
+/* the music plays from music.wav through an <audio> element, which iPhones play even in silent mode;
+   the Web Audio synth is only a fallback if the file cannot play */
+const bgm=$('#bgm');let useFile=false;
 function startMusic(){
-  if(!AC)return;
+  musicOn=true;const b=$('#snd');b.hidden=false;b.setAttribute('aria-pressed','true');
+  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
   try{
-    if(!ac){
+    if(AC&&!ac){
       ac=new AC();master=ac.createGain();master.gain.value=.0001;master.connect(ac.destination);
       const dl=ac.createDelay(),fb=ac.createGain(),wet=ac.createGain();dl.delayTime.value=.3;fb.gain.value=.3;wet.gain.value=.3;master.connect(dl);dl.connect(fb);fb.connect(dl);dl.connect(wet);wet.connect(ac.destination);
-      schedLoop();
     }
-    ac.resume();master.gain.setTargetAtTime(VOL,ac.currentTime,.6);musicOn=true;
-    const b=$('#snd');b.hidden=false;b.setAttribute('aria-pressed','true');
+    if(ac){ac.resume();master.gain.setTargetAtTime(VOL,ac.currentTime,.6)}
   }catch(e){}
+  const fallback=()=>{useFile=false;if(ac)schedLoop()};
+  let p=null;
+  try{bgm.muted=false;bgm.volume=.75;p=bgm.play();useFile=true}catch(e){}
+  if(p&&p.catch)p.catch(fallback);else if(!useFile)fallback();
 }
 function chime(){if(!ac||!musicOn)return;const t=ac.currentTime+.02;['C6','E6','G6','C7'].forEach((n,i)=>note(N[n],t+i*.09,.3,.07))}
 $('#snd').addEventListener('click',()=>{
-  if(!ac)return;musicOn=!musicOn;
-  if(musicOn){ac.resume();master.gain.setTargetAtTime(VOL,ac.currentTime,.3)}else master.gain.setTargetAtTime(.0001,ac.currentTime,.2);
+  musicOn=!musicOn;
+  if(useFile){bgm.muted=!musicOn;if(musicOn&&bgm.paused)bgm.play().catch(()=>{})}
+  if(ac){if(musicOn){ac.resume();master.gain.setTargetAtTime(VOL,ac.currentTime,.3)}else master.gain.setTargetAtTime(.0001,ac.currentTime,.2)}
   $('#snd').setAttribute('aria-pressed',String(musicOn));
 });
-document.addEventListener('visibilitychange',()=>{if(!ac)return;if(document.hidden)ac.suspend();else if(musicOn)ac.resume()});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){if(useFile)bgm.pause();if(ac)ac.suspend()}
+  else if(musicOn){if(useFile)bgm.play().catch(()=>{});if(ac)ac.resume()}
+});
 
 const intro=$('#intro'),env=$('#env'),fly=$('#fly'),wrap=$('#wrap'),hint=$('#hint'),read=$('#read'),letter=$('#letter'),again=$('#again'),fp=$('#flourish path');
 
